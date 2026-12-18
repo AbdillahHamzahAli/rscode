@@ -30,7 +30,7 @@ impl Side {
 }
 
 /// `DiffEditorInput`: the original and modified resources and the preferred label. The preferred description is
-/// left out: the port's tabs show no descriptions yet.
+/// left out: the tabs compute one from the sides (`Workbench::editor_description`).
 pub struct DiffInput {
     pub original: Side,
     pub modified: Side,

@@ -975,7 +975,10 @@ pub fn path_label(path: &Path, workspace: Option<&Workspace>) -> String {
         return normalize_drive_letter(&path.to_string_lossy());
     }
     if let Some(home) = std::env::var_os("HOME") {
-        if let Ok(relative) = path.strip_prefix(&home) {
+        // labels.ts `tildify` compares with the home folder and its separator: the home folder itself stays whole.
+        if let Ok(relative) = path.strip_prefix(&home)
+            && !relative.as_os_str().is_empty()
+        {
             return format!("~/{}", relative.to_string_lossy());
         }
     }

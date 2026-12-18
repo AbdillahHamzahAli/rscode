@@ -31,6 +31,7 @@ pub(super) mod quick_diff_widget;
 pub(super) mod sticky_scroll_view;
 #[cfg(test)]
 mod fit_tabs;
+mod tab_labels;
 pub(super) mod tab_scroll;
 pub(super) mod tab_wrap;
 pub(super) mod text_decorations;
@@ -40,6 +41,7 @@ use files::encoding::SUPPORTED_ENCODINGS;
 use serde_json::{Value, json};
 
 use font_info::EditorFont;
+use tab_labels::{TabLabel, Verbosity};
 
 use super::Workbench;
 use super::minimap_view::minimap_info;
@@ -408,31 +410,14 @@ impl Workbench {
             }))
     }
 
-    /// singleEditorTabsControl.ts `getVerbosity` over `workbench.editor.labelFormat`: the folder of a file, short as
-    /// its name, medium as the workspace relative path, long as the whole path; an untitled editor's path.
+    /// singleEditorTabsControl.ts `getVerbosity` over `workbench.editor.labelFormat`.
     fn single_tab_description(&self, tab: &OpenEditor) -> Option<String> {
-        if tab.document().scheme != "file" || self.editors.diffs.contains_key(&tab.model_id) {
-            return self.untitled_description(tab);
-        }
-        let document = tab.document();
-        let parent = document.path.parent()?;
-        let folders = self.workspace_folders();
-        let description = match self.setting("workbench.editor.labelFormat").as_str() {
-            Some("short") => parent.file_name()?.to_string_lossy().into_owned(),
-            Some("long") => self.tildify(parent),
-            _ => match folders.iter().find(|folder| parent.starts_with(folder)) {
-                Some(folder) => {
-                    let relative = parent.strip_prefix(folder).ok()?.to_string_lossy().into_owned();
-                    match (folders.len() > 1, relative.is_empty()) {
-                        (true, true) => folder.file_name()?.to_string_lossy().into_owned(),
-                        (true, false) => format!("{} \u{2022} {relative}", folder.file_name()?.to_string_lossy()),
-                        (false, _) => relative,
-                    }
-                }
-                None => self.tildify(parent),
-            },
+        let verbosity = match self.setting("workbench.editor.labelFormat").as_str() {
+            Some("short") => Verbosity::Short,
+            Some("long") => Verbosity::Long,
+            _ => Verbosity::Medium,
         };
-        Some(description).filter(|description| !description.is_empty())
+        self.editor_description(tab, verbosity).filter(|description| !description.is_empty())
     }
 
     /// floatingPanels.css: the floating part's `.content` clips the strip to its 7px corners (overflow hidden). GPUI
@@ -669,7 +654,8 @@ impl Workbench {
     }
 
     /// A Fit tab keeps its intrinsic label and action padding until it reaches its maximum width.
-    fn tab(&self, index: usize, active: bool, row: TabRow, sizing: tab_scroll::TabWidth, window: &Window, cx: &mut Context<Self>) -> Div {
+    fn tab(&self, tab_label: &TabLabel, active: bool, row: TabRow, sizing: tab_scroll::TabWidth, window: &Window, cx: &mut Context<Self>) -> Div {
+        let index = tab_label.index;
         let editor = &self.editors.editors[index];
         let model_id = editor.model_id;
         let upper = matches!(row, TabRow::Upper { .. });
@@ -736,18 +722,27 @@ impl Workbench {
                 // Chrome's `text-overflow: ellipsis` keeps the first character and clips the ellipsis after it, where
                 // GPUI would draw the ellipsis alone; with no room at all the name is clipped away.
                 Some(_) => {
-                    let name = self.editor_name(editor);
+                    let name = &tab_label.name;
                     let (first, rest) = name.split_at(name.chars().next().map_or(0, char::len_utf8));
                     let rest = div().min_w_0().overflow_hidden().text_ellipsis().child(rest.to_string());
                     label.min_w_0().overflow_hidden().child(div().min_w_0().overflow_hidden().flex().child(div().flex_none().child(first.to_string())).child(rest))
                 }
                 // Clip only the painted name. Keep the editor's full name for the tab and screen reader.
-                None => label.min_w_0().overflow_hidden().child(div().min_w_0().overflow_hidden().text_ellipsis().child(self.editor_name(editor))),
+                None => label.min_w_0().overflow_hidden().child(div().min_w_0().overflow_hidden().text_ellipsis().child(tab_label.name.clone())),
             })
-            .children(self.untitled_description(editor).map(|description| {
+            // multiEditorTabsControl.ts `redrawTabLabel`: a compact sticky tab has no description.
+            .children(tab_label.description.clone().filter(|_| !compact).map(|description| {
                 // iconlabel.css `.label-description`: 0.9em at 0.7 opacity (0.95 in light themes), 0.5em after the name.
                 let opacity = if self.theme.kind == ThemeKind::Light { 0.95 } else { 0.7 };
-                super::icon_label::label_description().opacity(opacity).child(description)
+                // The label's ellipsis cuts its end: the description gives way before the name.
+                super::icon_label::label_description()
+                    .debug_selector(move || format!("tab-description-{index}"))
+                    .min_w_0()
+                    .flex_shrink(1000.)
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .opacity(opacity)
+                    .child(description)
             }));
         let tab_scheme = self.editors.editors[index].document().scheme.clone();
         let file_icon = match matches!(tab_scheme.as_str(), crate::notebook::NOTEBOOK_EDITOR_SCHEME | super::welcome_page::WALKTHROUGH_SCHEME) {
@@ -820,7 +815,7 @@ impl Workbench {
         let tab = div()
             .id(("tab", index))
             .debug_selector(move || format!("editor-tab-{index}"))
-            .when(window.is_a11y_active(), |tab| tab.role(gpui::Role::Tab).aria_label(self.editor_name(editor)).aria_selected(active))
+            .when(window.is_a11y_active(), |tab| tab.role(gpui::Role::Tab).aria_label(tab_label.name.clone()).aria_selected(active))
             .relative()
             .h_full()
             .flex_none()

@@ -144,6 +144,8 @@ impl Workbench {
         let laid_out = scroll.clone();
         let add_width = add_tab.as_ref().map(|_| self.tab_wrap(group).add_tab_width);
         let end = tabs.end;
+        let labels = self.tab_labels(tabs.clone());
+        let (fixed_labels, scrolled_labels) = labels.split_at(fixed - tabs.start);
         div()
             .relative()
             .flex_1()
@@ -153,7 +155,7 @@ impl Workbench {
             .on_mouse_down(MouseButton::Right, cx.listener(move |workbench, event: &MouseDownEvent, window, cx| workbench.show_tabs_bar_context_menu(group, event.position, window, cx)))
             // multiEditorTabsControl.ts: files dropped on the bar's empty space go after its last tab.
             .on_drop(cx.listener(move |workbench, paths: &ExternalPaths, window, cx| workbench.drop_external_paths_on_tabs(paths.paths().to_vec(), group, end, window, cx)))
-            .child(div().flex_none().h_full().flex().children((tabs.start..fixed).map(|index| self.measured_tab(index, index == active, row(index), sizing, window, cx))))
+            .child(div().flex_none().h_full().flex().children(fixed_labels.iter().map(|label| self.measured_tab(label, label.index == active, row(label.index), sizing, window, cx))))
             // The tabs' overflow also clips vertically in GPUI, so the scrolled box reaches into the part's top
             // border row, where the active tab's fill starts.
             .child(
@@ -170,7 +172,7 @@ impl Workbench {
                     .flex()
                     .overflow_x_scroll()
                     .track_scroll(&scroll.handle)
-                    .children(scrolled.map(|index| self.measured_tab(index, index == active, row(index), sizing, window, cx))),
+                    .children(scrolled_labels.iter().map(|label| self.measured_tab(label, label.index == active, row(label.index), sizing, window, cx))),
             )
             .children(add_tab)
             .child(self.list_scroll_layer(ListId::EditorTabs { group, upper }, cx))

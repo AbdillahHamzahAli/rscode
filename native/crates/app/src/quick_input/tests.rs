@@ -380,6 +380,15 @@ fn path_labels_in_a_multi_root_workspace_start_with_the_folder_name() {
     assert_eq!(label("/folder2/other"), "folder2 \u{2022} other");
 }
 
+/// labels.ts `tildify`: a path below the home folder starts with `~`, the home folder itself stays whole.
+#[cfg(not(windows))]
+#[test]
+fn the_home_folder_itself_is_not_tildified() {
+    let home = PathBuf::from(std::env::var("HOME").unwrap());
+    assert_eq!(path_label(&home.join("a"), None), "~/a");
+    assert_eq!(path_label(&home, None), home.to_string_lossy());
+}
+
 /// label.test.ts 'file scheme' and 'relative label with explicit path separator', with the `noPrefix` that
 /// fileCommands.ts `resourcesToClipboard` passes: no folder name in a multi-root workspace and no `~`.
 #[test]

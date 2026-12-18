@@ -13,6 +13,7 @@ use gpui::{AnyElement, Context, Div, Window, canvas, div, prelude::*, px};
 use super::super::Workbench;
 use super::super::add_tab::AddTabPlace;
 use super::{TabRow, WRAPPED_TAB_ROW_HEIGHT};
+use super::tab_labels::TabLabel;
 use super::tab_scroll::{FIT_TAB_MAX_WIDTH, TabWidth};
 use crate::workbench::part_view::redraw_after_frame;
 
@@ -180,9 +181,10 @@ impl Workbench {
 
     /// Measure only an intrinsic Fit slot. A row-end adjustment must not change its base width.
     // shortcut: a cut tab's name changing keeps its old uncut width, upgrade when the label is measured on its own.
-    pub(super) fn measured_tab(&self, index: usize, active: bool, row: TabRow, sizing: TabWidth, window: &Window, cx: &mut Context<Self>) -> Div {
+    pub(super) fn measured_tab(&self, label: &TabLabel, active: bool, row: TabRow, sizing: TabWidth, window: &Window, cx: &mut Context<Self>) -> Div {
+        let index = label.index;
         if !matches!(sizing, TabWidth::Fit { .. }) || !self.wraps_tabs() || self.sticky_tab_width(index).is_some() {
-            return self.tab(index, active, row, sizing, window, cx);
+            return self.tab(label, active, row, sizing, window, cx);
         }
         let widths = self.tab_wrap(self.editors.id).widths;
         let id = self.editors.editors[index].model_id;
@@ -191,13 +193,13 @@ impl Workbench {
         let sizing = match sizing {
             TabWidth::Fit { max, .. } if max < FIT_TAB_MAX_WIDTH => {
                 if widths.borrow().contains_key(&id) {
-                    return self.tab(index, active, row, sizing, window, cx);
+                    return self.tab(label, active, row, sizing, window, cx);
                 }
                 TabWidth::fit(FIT_TAB_MAX_WIDTH, self.legacy_tab_sizing())
             }
             _ => sizing,
         };
-        let tab = self.tab(index, active, row, sizing, window, cx);
+        let tab = self.tab(label, active, row, sizing, window, cx);
         let measure = move |bounds: gpui::Bounds<gpui::Pixels>, window: &mut Window, cx: &mut gpui::App| {
             let width = f32::from(bounds.size.width);
             if widths.borrow_mut().insert(id, width) != Some(width) {
@@ -266,6 +268,9 @@ impl Workbench {
             // tabs.css `.add-tab-follows-last-tab`: the button starts after the last tab's gutter.
             false => AddTabPlace::AfterLastTab { gap: if connected { CONNECTED_GUTTER } else { PILL_GUTTER } },
         };
+        let split = if self.two_tab_bars() { self.editors.sticky_count() } else { 0 };
+        let mut labels = self.tab_labels(0..split);
+        labels.extend(self.tab_labels(split..self.editors.editors.len()));
         let rows: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
@@ -281,7 +286,7 @@ impl Workbench {
                     .flex_none()
                     .h(px(row_height))
                     .flex()
-                    .children(range.map(|index| self.measured_tab(index, index == active, row(index), slots[index], window, cx)))
+                    .children(labels[range].iter().map(|label| self.measured_tab(label, label.index == active, row(label.index), slots[label.index], window, cx)))
                     .when(at == last, |row| row.children(self.add_tab_button(self.editors.id, add_tab_place, window, cx)))
                     .into_any_element()
             })
